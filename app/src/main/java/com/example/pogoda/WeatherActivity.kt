@@ -1,6 +1,7 @@
 package com.example.pogoda
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -61,6 +62,8 @@ class WeatherActivity : ComponentActivity() {
     companion object {
         const val EXTRA_CITY = "extra_city"
         const val EXTRA_ERROR = "extra_error"
+        const val PREFS_NAME = "weather_prefs"
+        const val KEY_LAST_CITY = "last_valid_city"
         private const val TAG = "WEATHER_HTTP"
     }
 
@@ -77,6 +80,13 @@ class WeatherActivity : ComponentActivity() {
                 ) {
                     WeatherScreen(
                         city = city,
+                        onSuccess = { validCityName ->
+                            // Zapis dopiero po sukcesie HTTP 200; apply() zapisuje asynchronicznie w tle
+                            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                                .edit()
+                                .putString(KEY_LAST_CITY, validCityName)
+                                .apply()
+                        },
                         onFailed = { errorResId ->
                             val resultIntent = Intent().apply {
                                 putExtra(EXTRA_ERROR, getString(errorResId))
@@ -94,17 +104,22 @@ class WeatherActivity : ComponentActivity() {
 @Composable
 fun WeatherScreen(
     city: String,
+    onSuccess: (String) -> Unit,
     onFailed: (Int) -> Unit
 ) {
     var uiState by remember { mutableStateOf<WeatherUiState>(WeatherUiState.Loading) }
 
     LaunchedEffect(city) {
         uiState = WeatherUiState.Loading
-        val result = fetchWeather(city)
-        if (result is WeatherUiState.Failed) {
-            onFailed(result.errorMessageResId)
-        } else {
-            uiState = result
+        when (val result = fetchWeather(city)) {
+            is WeatherUiState.Ready -> {
+                onSuccess(result.weather.cityName)
+                uiState = result
+            }
+            is WeatherUiState.Failed -> {
+                onFailed(result.errorMessageResId)
+            }
+            is WeatherUiState.Loading -> Unit
         }
     }
 
@@ -220,7 +235,6 @@ private suspend fun fetchWeather(city: String): WeatherUiState = withContext(Dis
             }
 
             HttpURLConnection.HTTP_UNAUTHORIZED -> {
-                // Informacja techniczna dla autora aplikacji w dzienniku
                 Log.e("WEATHER_HTTP", "Odrzucony klucz API (HTTP 401). Sprawdź OPENWEATHER_API_KEY w local.properties.")
                 WeatherUiState.Failed(R.string.error_invalid_api_key)
             }

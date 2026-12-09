@@ -1,6 +1,7 @@
 package com.example.pogoda
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -50,7 +51,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CityInputScreen() {
     val context = LocalContext.current
-    var city by rememberSaveable { mutableStateOf("") }
+    val prefs = remember {
+        context.getSharedPreferences(WeatherActivity.PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    // Odczyt ostatniego poprawnego miasta przy starcie ekranu
+    var city by rememberSaveable {
+        mutableStateOf(prefs.getString(WeatherActivity.KEY_LAST_CITY, "") ?: "")
+    }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var isLaunching by remember { mutableStateOf(false) }
 
