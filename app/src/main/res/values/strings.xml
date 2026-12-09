@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Pogoda</string>
+    <string name="title_weather">Aktualna pogoda</string>
+    <string name="label_city">Miasto</string>
+    <string name="btn_check_weather">Sprawdź pogodę</string>
+    <string name="loading_weather">Pobieranie danych pogodowych…</string>
+
+    <string name="label_feels_like">Odczuwalna</string>
+    <string name="label_humidity">Wilgotność</string>
+    <string name="label_pressure">Ciśnienie</string>
+    <string name="label_wind">Wiatr</string>
+
+    <string name="error_city_not_found">Nie znaleziono takiego miasta. Proszę sprawdzić pisownię.</string>
+    <string name="error_no_network">Brak połączenia z siecią lub przekroczono czas oczekiwania.</string>
+    <string name="error_invalid_api_key">Usługa pogodowa jest chwilowo niedostępna (błąd konfiguracji).</string>
+    <string name="error_unexpected_response">Otrzymano nieoczekiwaną odpowiedź z serwera.</string>
+</resources>
