@@ -31,14 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONException
-import org.json.JSONObject
+import kotlinx.serialization.SerializationException
+import retrofit2.HttpException
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import java.util.Locale
 
 data class WeatherData(
@@ -64,7 +59,7 @@ class WeatherActivity : ComponentActivity() {
         const val EXTRA_ERROR = "extra_error"
         const val PREFS_NAME = "weather_prefs"
         const val KEY_LAST_CITY = "last_valid_city"
-        private const val TAG = "WEATHER_HTTP"
+        const val TAG = "WEATHER_HTTP"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,7 +76,6 @@ class WeatherActivity : ComponentActivity() {
                     WeatherScreen(
                         city = city,
                         onSuccess = { validCityName ->
-                            // Zapis dopiero po sukcesie HTTP 200; apply() zapisuje asynchronicznie w tle
                             getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                                 .edit()
                                 .putString(KEY_LAST_CITY, validCityName)
@@ -111,14 +105,12 @@ fun WeatherScreen(
 
     LaunchedEffect(city) {
         uiState = WeatherUiState.Loading
-        when (val result = fetchWeather(city)) {
+        when (val result = fetchWeatherWithRetrofit(city)) {
             is WeatherUiState.Ready -> {
                 onSuccess(result.weather.cityName)
                 uiState = result
             }
-            is WeatherUiState.Failed -> {
-                onFailed(result.errorMessageResId)
-            }
+            is WeatherUiState.Failed -> onFailed(result.errorMessageResId)
             is WeatherUiState.Loading -> Unit
         }
     }
@@ -168,14 +160,8 @@ fun WeatherScreen(
                     stringResource(R.string.label_feels_like),
                     String.format(Locale.getDefault(), "%.0f°C", data.feelsLike)
                 )
-                WeatherDetailCard(
-                    stringResource(R.string.label_humidity),
-                    "${data.humidity}%"
-                )
-                WeatherDetailCard(
-                    stringResource(R.string.label_pressure),
-                    "${data.pressure} hPa"
-                )
+                WeatherDetailCard(stringResource(R.string.label_humidity), "${data.humidity}%")
+                WeatherDetailCard(stringResource(R.string.label_pressure), "${data.pressure} hPa")
                 WeatherDetailCard(
                     stringResource(R.string.label_wind),
                     String.format(Locale.getDefault(), "%.1f m/s", data.windSpeed)
@@ -206,69 +192,31 @@ fun WeatherDetailCard(label: String, value: String) {
     }
 }
 
-private suspend fun fetchWeather(city: String): WeatherUiState = withContext(Dispatchers.IO) {
-    val encodedCity = URLEncoder.encode(city.trim(), "UTF-8")
+private suspend fun fetchWeatherWithRetrofit(city: String): WeatherUiState {
     val lang = Locale.getDefault().language.ifBlank { "pl" }
-    val apiKey = BuildConfig.OPENWEATHER_API_KEY
-    val urlString =
-        "https://api.openweathermap.org/data/2.5/weather?q=$encodedCity&appid=$apiKey&units=metric&lang=$lang"
-
-    val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 10_000
-        readTimeout = 10_000
-    }
-
-    try {
-        val code = connection.responseCode
-        Log.d("WEATHER_HTTP", "HTTP status: $code")
-
-        when (code) {
-            HttpURLConnection.HTTP_OK -> {
-                val rawJson = connection.inputStream.bufferedReader().use { it.readText() }
-                Log.d("WEATHER_HTTP", "Raw JSON: $rawJson")
-                WeatherUiState.Ready(parseWeatherJson(rawJson))
-            }
-
-            HttpURLConnection.HTTP_NOT_FOUND -> {
-                WeatherUiState.Failed(R.string.error_city_not_found)
-            }
-
-            HttpURLConnection.HTTP_UNAUTHORIZED -> {
-                Log.e("WEATHER_HTTP", "Odrzucony klucz API (HTTP 401). Sprawdź OPENWEATHER_API_KEY w local.properties.")
+    return try {
+        Log.d(WeatherActivity.TAG, "Retrofit GET weather dla miasta: $city")
+        val response = WeatherApiClient.service.getCurrentWeather(
+            cityQuery = "${city.trim()},pl",
+            apiKey = BuildConfig.OPENWEATHER_API_KEY,
+            lang = lang
+        )
+        WeatherUiState.Ready(response.toWeatherData())
+    } catch (e: HttpException) {
+        Log.e(WeatherActivity.TAG, "Błąd HTTP: ${e.code()}", e)
+        when (e.code()) {
+            404 -> WeatherUiState.Failed(R.string.error_city_not_found)
+            401 -> {
+                Log.e(WeatherActivity.TAG, "Odrzucony klucz API (401). Sprawdź local.properties.")
                 WeatherUiState.Failed(R.string.error_invalid_api_key)
             }
-
-            else -> {
-                Log.e("WEATHER_HTTP", "Nieoczekiwany kod HTTP: $code")
-                WeatherUiState.Failed(R.string.error_unexpected_response)
-            }
+            else -> WeatherUiState.Failed(R.string.error_unexpected_response)
         }
     } catch (e: IOException) {
-        Log.e("WEATHER_HTTP", "Błąd sieci lub przekroczony limit czasu", e)
+        Log.e(WeatherActivity.TAG, "Błąd sieci lub przekroczony limit czasu", e)
         WeatherUiState.Failed(R.string.error_no_network)
-    } catch (e: JSONException) {
-        Log.e("WEATHER_HTTP", "Błąd rozbioru odpowiedzi JSON", e)
+    } catch (e: SerializationException) {
+        Log.e(WeatherActivity.TAG, "Błąd deserializacji JSON", e)
         WeatherUiState.Failed(R.string.error_unexpected_response)
-    } finally {
-        connection.disconnect()
     }
-}
-
-fun parseWeatherJson(rawJson: String): WeatherData {
-    val root = JSONObject(rawJson)
-    val weatherArray = root.getJSONArray("weather")
-    val description = weatherArray.getJSONObject(0).getString("description")
-    val main = root.getJSONObject("main")
-    val wind = root.getJSONObject("wind")
-
-    return WeatherData(
-        cityName = root.getString("name"),
-        description = description,
-        temp = main.getDouble("temp"),
-        feelsLike = main.getDouble("feels_like"),
-        humidity = main.getInt("humidity"),
-        pressure = main.getInt("pressure"),
-        windSpeed = wind.getDouble("speed")
-    )
 }
