@@ -16,4 +16,8 @@
     <string name="error_unexpected_response">Otrzymano nieoczekiwaną odpowiedź z serwera.</string>
 
     <string name="updated_at">Zaktualizowano o %1$s</string>
+
+    <string name="offline_banner_main">Brak połączenia z internetem. Wyszukiwanie jest niedostępne do czasu odzyskania sieci.</string>
+    <string name="offline_banner_weather">Brak połączenia z internetem. Wyświetlane są ostatnio pobrane dane — odświeżanie jest zablokowane.</string>
+    <string name="offline_waiting_for_network">Brak połączenia z internetem. Dane zostaną pobrane automatycznie po odzyskaniu sieci.</string>
 </resources>

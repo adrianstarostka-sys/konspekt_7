@@ -23,6 +23,7 @@ data class WeatherScreenState(
     val weather: WeatherData? = null,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isOnline: Boolean = true,
     val fatalErrorResId: Int? = null,
     val refreshErrorResId: Int? = null,
     val lastUpdatedMillis: Long? = null
@@ -34,46 +35,122 @@ class WeatherViewModel(application: Application) : AndroidViewModel(application)
         private const val AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000L
     }
 
-    private val _uiState = MutableStateFlow(WeatherScreenState())
+    private val networkMonitor = NetworkMonitor(application)
+
+    private val _uiState = MutableStateFlow(
+        WeatherScreenState(isOnline = networkMonitor.isCurrentlyOnline())
+    )
     val uiState: StateFlow<WeatherScreenState> = _uiState.asStateFlow()
 
     private var loadedCity: String? = null
     private var autoRefreshJob: Job? = null
+    private var networkObserverJob: Job? = null
+    private var fetchJob: Job? = null
 
     fun initCity(city: String) {
         if (city.isBlank() || loadedCity == city) return
         loadedCity = city
-        fetchWeather(city = city, isManualRefresh = false)
+        if (_uiState.value.isOnline) {
+            fetchWeather(city = city, isManualRefresh = false)
+        } else {
+            Log.d(
+                WeatherActivity.TAG,
+                "Brak połączenia z internetem dla '$city' — zapytanie wstrzymane do odzyskania sieci"
+            )
+            _uiState.update { it.copy(isLoading = false) }
+        }
     }
 
     fun refresh() {
         val city = loadedCity ?: return
-        if (_uiState.value.isRefreshing) return
+        val state = _uiState.value
+        if (!state.isOnline) {
+            Log.d(WeatherActivity.TAG, "Zablokowano ręczne odświeżenie — brak połączenia z internetem")
+            return
+        }
+        if (state.isRefreshing || state.isLoading) return
         fetchWeather(city = city, isManualRefresh = true)
     }
 
     fun onAppForegrounded() {
+        if (networkObserverJob?.isActive != true) {
+            networkObserverJob = viewModelScope.launch {
+                networkMonitor.isOnline.collect { nowOnline ->
+                    val previousState = _uiState.value
+                    val wasOnline = previousState.isOnline
+                    _uiState.update { state ->
+                        state.copy(
+                            isOnline = nowOnline,
+                            refreshErrorResId = if (nowOnline) state.refreshErrorResId else null
+                        )
+                    }
+
+                    if (!nowOnline) {
+                        stopAutoRefresh()
+                    } else {
+                        startAutoRefresh()
+                        val city = loadedCity
+                        val waitingForInitialData =
+                            previousState.weather == null &&
+                                previousState.fatalErrorResId == null &&
+                                !previousState.isLoading
+                        if (city != null && (!wasOnline || waitingForInitialData)) {
+                            Log.d(
+                                NetworkMonitor.TAG,
+                                "Odzyskano połączenie z internetem — automatyczne odświeżenie dla: $city"
+                            )
+                            fetchWeather(
+                                city = city,
+                                isManualRefresh = previousState.weather != null
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (_uiState.value.isOnline) {
+            startAutoRefresh()
+        }
+    }
+
+    fun onAppBackgrounded() {
+        stopAutoRefresh()
+        networkObserverJob?.cancel()
+        networkObserverJob = null
+    }
+
+    private fun startAutoRefresh() {
         if (autoRefreshJob?.isActive == true) return
         autoRefreshJob = viewModelScope.launch {
             while (true) {
                 delay(AUTO_REFRESH_INTERVAL_MS)
                 val city = loadedCity
-                if (city != null && _uiState.value.weather != null) {
+                val state = _uiState.value
+                if (city != null && state.weather != null && state.isOnline && !state.isLoading && !state.isRefreshing) {
                     val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
                     Log.d(WeatherActivity.TAG, "Auto-odświeżanie (5 min) o $timeStr dla: $city")
                     fetchWeather(city = city, isManualRefresh = false)
+                } else if (!state.isOnline) {
+                    Log.d(WeatherActivity.TAG, "Pominięto auto-odświeżanie (5 min) — brak połączenia z internetem")
                 }
             }
         }
     }
 
-    fun onAppBackgrounded() {
+    private fun stopAutoRefresh() {
         autoRefreshJob?.cancel()
         autoRefreshJob = null
     }
 
     private fun fetchWeather(city: String, isManualRefresh: Boolean) {
-        viewModelScope.launch {
+        if (!_uiState.value.isOnline) {
+            Log.d(WeatherActivity.TAG, "Zablokowano zapytanie dla '$city' — brak połączenia z internetem")
+            _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+            return
+        }
+        if (fetchJob?.isActive == true) return
+
+        fetchJob = viewModelScope.launch {
             val hasExistingData = _uiState.value.weather != null
             _uiState.update {
                 it.copy(

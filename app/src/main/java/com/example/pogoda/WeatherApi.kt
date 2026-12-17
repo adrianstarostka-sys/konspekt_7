@@ -21,7 +21,8 @@ data class WeatherResponse(
 
 @Serializable
 data class WeatherConditionDto(
-    val description: String
+    val description: String,
+    val icon: String
 )
 
 @Serializable
@@ -72,9 +73,11 @@ object WeatherApiClient {
 }
 
 fun WeatherResponse.toWeatherData(): WeatherData {
+    val condition = weather.firstOrNull()
     return WeatherData(
         cityName = name,
-        description = weather.firstOrNull()?.description.orEmpty(),
+        description = condition?.description.orEmpty(),
+        iconCode = condition?.icon.orEmpty(),
         temp = main.temp,
         feelsLike = main.feelsLike,
         humidity = main.humidity,
@@ -82,3 +85,4 @@ fun WeatherResponse.toWeatherData(): WeatherData {
         windSpeed = wind.speed
     )
 }
+

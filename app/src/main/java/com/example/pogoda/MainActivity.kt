@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,9 +53,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CityInputScreen() {
     val context = LocalContext.current
-    val prefs = remember {
+    val prefs = remember(context) {
         context.getSharedPreferences(WeatherActivity.PREFS_NAME, Context.MODE_PRIVATE)
     }
+    val networkMonitor = remember(context) { NetworkMonitor(context) }
+    val isOnline by networkMonitor.isOnline.collectAsStateWithLifecycle(
+        initialValue = remember(networkMonitor) { networkMonitor.isCurrentlyOnline() }
+    )
 
     // Odczyt ostatniego poprawnego miasta przy starcie ekranu
     var city by rememberSaveable {
@@ -86,6 +92,21 @@ fun CityInputScreen() {
             style = MaterialTheme.typography.headlineMedium
         )
 
+        if (!isOnline) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.errorContainer
+            ) {
+                Text(
+                    text = stringResource(R.string.offline_banner_main),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
         OutlinedTextField(
             value = city,
             onValueChange = {
@@ -110,7 +131,7 @@ fun CityInputScreen() {
 
         Button(
             onClick = {
-                if (city.isNotBlank() && !isLaunching) {
+                if (city.isNotBlank() && isOnline && !isLaunching) {
                     isLaunching = true
                     errorMessage = null
                     val intent = Intent(context, WeatherActivity::class.java).apply {
@@ -119,7 +140,7 @@ fun CityInputScreen() {
                     weatherLauncher.launch(intent)
                 }
             },
-            enabled = city.isNotBlank() && !isLaunching,
+            enabled = city.isNotBlank() && isOnline && !isLaunching,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(stringResource(R.string.btn_check_weather))
