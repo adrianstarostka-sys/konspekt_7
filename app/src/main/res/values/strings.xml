@@ -14,4 +14,6 @@
     <string name="error_no_network">Brak połączenia z siecią lub przekroczono czas oczekiwania.</string>
     <string name="error_invalid_api_key">Usługa pogodowa jest chwilowo niedostępna (błąd konfiguracji).</string>
     <string name="error_unexpected_response">Otrzymano nieoczekiwaną odpowiedź z serwera.</string>
+
+    <string name="updated_at">Zaktualizowano o %1$s</string>
 </resources>

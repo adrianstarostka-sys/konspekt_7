@@ -1,10 +1,8 @@
 package com.example.pogoda
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,16 +22,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import kotlinx.serialization.SerializationException
-import retrofit2.HttpException
-import java.io.IOException
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.Locale
 
 data class WeatherData(
@@ -45,12 +39,6 @@ data class WeatherData(
     val pressure: Int,
     val windSpeed: Double
 )
-
-sealed interface WeatherUiState {
-    data object Loading : WeatherUiState
-    data class Ready(val weather: WeatherData) : WeatherUiState
-    data class Failed(val errorMessageResId: Int) : WeatherUiState
-}
 
 class WeatherActivity : ComponentActivity() {
 
@@ -75,12 +63,6 @@ class WeatherActivity : ComponentActivity() {
                 ) {
                     WeatherScreen(
                         city = city,
-                        onSuccess = { validCityName ->
-                            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                                .edit()
-                                .putString(KEY_LAST_CITY, validCityName)
-                                .apply()
-                        },
                         onFailed = { errorResId ->
                             val resultIntent = Intent().apply {
                                 putExtra(EXTRA_ERROR, getString(errorResId))
@@ -98,25 +80,24 @@ class WeatherActivity : ComponentActivity() {
 @Composable
 fun WeatherScreen(
     city: String,
-    onSuccess: (String) -> Unit,
-    onFailed: (Int) -> Unit
+    onFailed: (Int) -> Unit,
+    weatherViewModel: WeatherViewModel = viewModel()
 ) {
-    var uiState by remember { mutableStateOf<WeatherUiState>(WeatherUiState.Loading) }
+    val uiState by weatherViewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(city) {
-        uiState = WeatherUiState.Loading
-        when (val result = fetchWeatherWithRetrofit(city)) {
-            is WeatherUiState.Ready -> {
-                onSuccess(result.weather.cityName)
-                uiState = result
-            }
-            is WeatherUiState.Failed -> onFailed(result.errorMessageResId)
-            is WeatherUiState.Loading -> Unit
+        weatherViewModel.initCity(city)
+    }
+
+    LaunchedEffect(uiState.fatalErrorResId) {
+        val errorResId = uiState.fatalErrorResId
+        if (errorResId != null && uiState.weather == null) {
+            onFailed(errorResId)
         }
     }
 
-    when (val state = uiState) {
-        is WeatherUiState.Loading -> {
+    when {
+        uiState.isLoading && uiState.weather == null -> {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -136,8 +117,8 @@ fun WeatherScreen(
             }
         }
 
-        is WeatherUiState.Ready -> {
-            val data = state.weather
+        uiState.weather != null -> {
+            val data = uiState.weather!!
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -168,8 +149,6 @@ fun WeatherScreen(
                 )
             }
         }
-
-        is WeatherUiState.Failed -> Unit
     }
 }
 
@@ -189,34 +168,5 @@ fun WeatherDetailCard(label: String, value: String) {
             Text(text = label, style = MaterialTheme.typography.bodyLarge)
             Text(text = value, style = MaterialTheme.typography.titleMedium)
         }
-    }
-}
-
-private suspend fun fetchWeatherWithRetrofit(city: String): WeatherUiState {
-    val lang = Locale.getDefault().language.ifBlank { "pl" }
-    return try {
-        Log.d(WeatherActivity.TAG, "Retrofit GET weather dla miasta: $city")
-        val response = WeatherApiClient.service.getCurrentWeather(
-            cityQuery = "${city.trim()},pl",
-            apiKey = BuildConfig.OPENWEATHER_API_KEY,
-            lang = lang
-        )
-        WeatherUiState.Ready(response.toWeatherData())
-    } catch (e: HttpException) {
-        Log.e(WeatherActivity.TAG, "Błąd HTTP: ${e.code()}", e)
-        when (e.code()) {
-            404 -> WeatherUiState.Failed(R.string.error_city_not_found)
-            401 -> {
-                Log.e(WeatherActivity.TAG, "Odrzucony klucz API (401). Sprawdź local.properties.")
-                WeatherUiState.Failed(R.string.error_invalid_api_key)
-            }
-            else -> WeatherUiState.Failed(R.string.error_unexpected_response)
-        }
-    } catch (e: IOException) {
-        Log.e(WeatherActivity.TAG, "Błąd sieci lub przekroczony limit czasu", e)
-        WeatherUiState.Failed(R.string.error_no_network)
-    } catch (e: SerializationException) {
-        Log.e(WeatherActivity.TAG, "Błąd deserializacji JSON", e)
-        WeatherUiState.Failed(R.string.error_unexpected_response)
     }
 }
