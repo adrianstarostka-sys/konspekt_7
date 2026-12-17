@@ -1,0 +1,46 @@
+{
+  "coord": {
+    "lon": 21.0118,
+    "lat": 52.2298
+  },
+  "weather": [
+    {
+      "id": 802,
+      "main": "Clouds",
+      "description": "rozproszone chmury",
+      "icon": "03d"
+    }
+  ],
+  "base": "stations",
+  "main": {
+    "temp": 14.62,
+    "feels_like": 13.85,
+    "temp_min": 13.41,
+    "temp_max": 15.89,
+    "pressure": 1016,
+    "humidity": 67,
+    "sea_level": 1016,
+    "grnd_level": 1004
+  },
+  "visibility": 10000,
+  "wind": {
+    "speed": 4.12,
+    "deg": 250,
+    "gust": 6.71
+  },
+  "clouds": {
+    "all": 40
+  },
+  "dt": 1765933200,
+  "sys": {
+    "type": 2,
+    "id": 2032856,
+    "country": "PL",
+    "sunrise": 1765953420,
+    "sunset": 1765981560
+  },
+  "timezone": 3600,
+  "id": 756135,
+  "name": "Warszawa",
+  "cod": 200
+}
